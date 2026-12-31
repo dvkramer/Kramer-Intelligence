@@ -18,6 +18,7 @@ The demo uses an explicitly labeled local response and disables cloud accounts a
 For real API calls, provide the same existing environment variables used by Vercel and run `npm run dev`:
 
 - `GEMINI_API_KEY`: the existing server-side Gemini Developer API key.
+- `TAVILY_API_KEY`: optional. When set, Search mode retrieves with the Tavily Search API and answers from the retrieved context instead of Google Search grounding (the pattern from `dvkramer/KI-vercel-for-SERP`). Without it, Search mode keeps the grounded fallback below.
 - `FIREBASE_API_KEY`: the existing Firebase web configuration key.
 
 The server deliberately does not load or print secret files. Node's `--env-file` option can load a local ignored `.env` file, e.g. `node --env-file=.env scripts/dev-server.js`.
@@ -42,11 +43,11 @@ Model/tool choices are centralized in `lib/gemini.js`, verified against [Google 
 
 | Mode                                              | Models                                                                         |
 | ------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Search on (default, preserving existing behavior) | `gemini-2.5-flash`, then `gemini-2.5-flash-lite`                               |
+| Search on (default)                               | Tavily retrieval + the Search-off chain when `TAVILY_API_KEY` is set; otherwise `gemini-2.5-flash`, then `gemini-2.5-flash-lite` (Google grounding) |
 | Search off                                        | `gemini-3.8-flash`, then `gemini-3.5-flash-lite`, then `gemini-2.5-flash-lite` |
 | Live voice                                        | `gemini-3.8-live`                                                              |
 
-The newer text models do not include free Search grounding, so Search uses the free-compatible 2.5 models. Retries are bounded and restricted to quota, availability, and transient failures. There is no paid-only model fallback. All visitors share the Gemini project's actual free quota; model availability and quotas can change. A free account cannot offer unlimited use. This application does not change Google's billing settings or enforce a spending cap on a separately paid project.
+The newer text models do not include free Search grounding, so Search either retrieves with Tavily (free tier) and answers with the newer models, or falls back to grounding on the free-compatible 2.5 models. Retries are bounded and restricted to quota, availability, and transient failures. There is no paid-only model fallback. All visitors share the Gemini project's actual free quota; model availability and quotas can change. A free account cannot offer unlimited use. This application does not change Google's billing settings or enforce a spending cap on a separately paid project.
 
 ## Live voice
 

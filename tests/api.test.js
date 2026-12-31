@@ -85,6 +85,61 @@ test("ordinary chat uses modern models without a paid Search tool", async () => 
   await chat(req({ history, searchEnabled: false }), res);
   assert.equal(res.body.text, "OK");
 });
+test("search uses Tavily retrieval and modern models when TAVILY_API_KEY is set", async () => {
+  const oldTavily = process.env.TAVILY_API_KEY;
+  process.env.TAVILY_API_KEY = "tavily-test";
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(options.body) });
+    if (url === "https://api.tavily.com/search") {
+      assert.equal(options.headers.Authorization, "Bearer tavily-test");
+      return new Response(
+        JSON.stringify({
+          results: [
+            {
+              title: "Example",
+              content: "Snippet text",
+              url: "https://example.com/a",
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return answer([{ text: "Answer from context" }]);
+  };
+  try {
+    const res = response();
+    await chat(req(), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.text, "Answer from context");
+    assert.equal(res.body.modelUsed, CHAT_MODELS[0]);
+    assert.deepEqual(res.body.sources, [
+      { title: "Example", url: "https://example.com/a" },
+    ]);
+    const tavilyCall = calls.find(
+      (c) => c.url === "https://api.tavily.com/search",
+    );
+    assert.equal(tavilyCall.body.query, "Hello");
+    assert.equal(tavilyCall.body.search_depth, "basic");
+    assert.equal(tavilyCall.body.max_results, 5);
+    const geminiCall = calls.find((c) =>
+      c.url.includes("generativelanguage.googleapis.com"),
+    );
+    assert.equal(geminiCall.body.tools, undefined);
+    assert.ok(
+      geminiCall.body.systemInstruction.parts[0].text.includes(
+        "CONTEXT FROM WEB SEARCH",
+      ),
+    );
+    assert.ok(
+      geminiCall.body.systemInstruction.parts[0].text.includes("Snippet text"),
+    );
+  } finally {
+    if (oldTavily === undefined) delete process.env.TAVILY_API_KEY;
+    else process.env.TAVILY_API_KEY = oldTavily;
+  }
+});
 test("attachment-only opening message still receives system instructions", async () => {
   const attachment = [
     {

@@ -487,6 +487,27 @@ h1 {
   margin-top: 16px;
   border-radius: 8px;
 }
+.message-sources {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.message-sources-label {
+  color: var(--muted, #9aa0a6);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
+}
+.message-sources a {
+  display: block;
+  color: var(--accent);
+  text-decoration: none;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.message-sources a:hover {
+  text-decoration: underline;
+}
 .composer-area {
   width: 100%;
   max-width: 864px;

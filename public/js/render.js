@@ -135,6 +135,31 @@ export function renderMessage(message, { edit, regenerate, busy }) {
     frame.srcdoc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; base-uri 'none'; form-action 'none'"><base target="_blank"><style>body{margin:0;color:#e3e5e8;font:13px system-ui}a{color:#a5c9ff}</style>${safe}`;
     body.append(frame);
   }
+  const sources = message.parts.find((p) => Array.isArray(p.sources))?.sources;
+  if (sources?.length) {
+    const box = document.createElement("div");
+    box.className = "message-sources";
+    const label = document.createElement("div");
+    label.className = "message-sources-label";
+    label.textContent = "Sources";
+    box.append(label);
+    for (const source of sources) {
+      let url;
+      try {
+        url = new URL(source.url);
+      } catch {
+        continue;
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:") continue;
+      const link = document.createElement("a");
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = source.title || source.url;
+      box.append(link);
+    }
+    if (box.childElementCount > 1) body.append(box);
+  }
   const actions = document.createElement("div");
   actions.className = "message-actions";
   const copy = button("Copy", () => copyText(text, copy));

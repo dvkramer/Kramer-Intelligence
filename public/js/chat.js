@@ -218,6 +218,8 @@ export class ChatController {
         const parts = [{ text: data.text }];
         if (data.searchSuggestionHtml)
           parts.push({ searchSuggestionHtml: data.searchSuggestionHtml });
+        if (Array.isArray(data.sources) && data.sources.length)
+          parts.push({ sources: data.sources });
         job.answer = {
           role: "model",
           parts,

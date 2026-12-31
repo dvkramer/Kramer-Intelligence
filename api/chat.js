@@ -7,6 +7,7 @@ import {
   prepareHistory,
   systemPrompt,
   googleRequest,
+  tavilySearch,
   publicApiError,
   endpoint,
 } from "../lib/gemini.js";
@@ -27,9 +28,34 @@ export default async function handler(req, res) {
       throw new RequestError("The conversation must end with a user message.");
     // Existing clients omitted this field and always had Search enabled.
     const searchEnabled = body.searchEnabled !== false;
-    const models = searchEnabled ? SEARCH_MODELS : CHAT_MODELS;
-    const instruction = { parts: [{ text: systemPrompt(body, req.headers) }] };
     const deadline = AbortSignal.timeout(50_000);
+    // Search mode retrieves with Tavily and answers from the retrieved
+    // context (no Google grounding) when TAVILY_API_KEY is configured.
+    // Without the key, or if Tavily fails, it falls back to the grounded
+    // 2.5 chain below.
+    let searchContext = null;
+    if (searchEnabled) {
+      const query = contents
+        .at(-1)
+        .parts.filter((p) => typeof p.text === "string")
+        .map((p) => p.text)
+        .join(" ")
+        .trim();
+      searchContext = await tavilySearch(query, { signal: deadline });
+    }
+    const models =
+      searchEnabled && !searchContext ? SEARCH_MODELS : CHAT_MODELS;
+    const instruction = {
+      parts: [
+        {
+          text:
+            systemPrompt(body, req.headers) +
+            (searchContext
+              ? `\n\nCONTEXT FROM WEB SEARCH:\n${searchContext.context}\n\nUse the web search results above when they are relevant to the user's latest message. Cite the sources you rely on by their URLs.`
+              : ""),
+        },
+      ],
+    };
     let contextTrimmed = false;
     if (JSON.stringify(contents).length > 240_000) {
       try {
@@ -69,7 +95,9 @@ export default async function handler(req, res) {
           {
             contents,
             systemInstruction: instruction,
-            ...(searchEnabled ? { tools: [{ google_search: {} }] } : {}),
+            ...(searchEnabled && !searchContext
+              ? { tools: [{ google_search: {} }] }
+              : {}),
             generationConfig: { temperature: 1, maxOutputTokens: 16384 },
           },
           { signal: deadline },
@@ -107,6 +135,7 @@ export default async function handler(req, res) {
             });
         return res.status(200).json({
           text,
+          sources: searchContext?.sources ?? null,
           searchSuggestionHtml:
             candidate.groundingMetadata?.searchEntryPoint?.renderedContent ||
             null,
