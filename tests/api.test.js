@@ -114,7 +114,7 @@ const tavilyResult = (q) =>
       ],
     }),
   );
-test("model chooses repeated parallel Tavily tool calls, receives results and cites them", async () => {
+test("model chooses parallel Tavily tool calls, receives results and cites them", async () => {
   process.env.TAVILY_API_KEY = "tavily-test";
   const calls = [];
   let modelCalls = 0;
@@ -144,27 +144,26 @@ test("model chooses repeated parallel Tavily tool calls, receives results and ci
       assert.match(JSON.stringify(body.contents), /Snippet first/);
       assert.match(JSON.stringify(body.contents), /Snippet second/);
       assert.match(JSON.stringify(body.contents), /thoughtSignature/);
-      return answer([call("third")]);
+      return answer([
+        {
+          text: "Answer [source](https://example.com/second) and https://example.com/first",
+        },
+      ]);
     }
-    assert.match(JSON.stringify(body.contents), /Snippet third/);
-    return answer([
-      {
-        text: "Answer [source](https://example.com/third) and https://example.com/first",
-      },
-    ]);
+    throw new Error("Unexpected third model call");
   };
   const res = response();
   await chat(req(), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.equal(modelCalls, 3);
+  assert.equal(modelCalls, 2);
   assert.equal(
     calls[0].url.includes("generativelanguage.googleapis.com"),
     true,
   );
-  assert.equal(calls.filter((c) => c.url.includes("api.tavily.com")).length, 3);
+  assert.equal(calls.filter((c) => c.url.includes("api.tavily.com")).length, 2);
   assert.deepEqual(
     new Set(res.body.sources.map((s) => s.url)),
-    new Set(["https://example.com/first", "https://example.com/third"]),
+    new Set(["https://example.com/first", "https://example.com/second"]),
   );
   assert.equal(res.body.modelUsed, CHAT_MODELS[0]);
 });
@@ -178,6 +177,7 @@ test("tool failure does not fall back to Google grounding and is disclosed", asy
     assert.ok(!JSON.stringify(b).includes("google_search"));
     if (++modelCalls === 1) return answer([call("news")]);
     assert.match(JSON.stringify(b.contents), /unavailable/);
+    assert.equal(b.toolConfig.functionCallingConfig.mode, "NONE");
     return answer([{ text: "A best effort answer" }]);
   };
   const res = response();
@@ -186,7 +186,7 @@ test("tool failure does not fall back to Google grounding and is disclosed", asy
   assert.match(res.body.text, /search was unavailable/i);
   assert.deepEqual(res.body.sources, []);
 });
-test("one parallel batch cannot exceed four Tavily requests", async () => {
+test("one parallel batch cannot exceed two Tavily requests", async () => {
   process.env.TAVILY_API_KEY = "tavily-test";
   let searches = 0,
     models = 0;
@@ -203,7 +203,7 @@ test("one parallel batch cannot exceed four Tavily requests", async () => {
   const res = response();
   await chat(req(), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.equal(searches, 4);
+  assert.equal(searches, 2);
   assert.equal(models, 2);
   assert.match(res.body.text, /search limit/i);
 });
@@ -472,7 +472,7 @@ test("Office, PDF, audio and video go through the SDK as validated inline data",
   }
 });
 
-test("repeated identical searches are cached and loop is bounded to five model steps", async () => {
+test("repeated identical searches are cached and loop is bounded to three model steps", async () => {
   process.env.TAVILY_API_KEY = "tavily-test";
   let searchCalls = 0,
     modelCalls = 0;
@@ -482,14 +482,14 @@ test("repeated identical searches are cached and loop is bounded to five model s
       return tavilyResult("repeat");
     }
     const body = JSON.parse(options.body);
-    if (++modelCalls < 5) return answer([call("repeat")]);
+    if (++modelCalls < 3) return answer([call("repeat")]);
     assert.equal(body.toolConfig.functionCallingConfig.mode, "NONE");
     return answer([{ text: "Final answer https://example.com/repeat" }]);
   };
   const res = response();
   await chat(req(), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.equal(modelCalls, 5);
+  assert.equal(modelCalls, 3);
   assert.equal(searchCalls, 1);
 });
 test("streaming fallback resets and attempts only the next model on quota failure", async () => {
@@ -526,4 +526,54 @@ test("long history retains the latest user turn when token count exceeds context
   await chat(req({ history, searchEnabled: false }), res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.contextTrimmed, true);
+});
+
+test("the model may answer without spending a search credit even with Search enabled", async () => {
+  process.env.TAVILY_API_KEY = "tavily-test";
+  let calls = 0;
+  globalThis.fetch = async (url, opts) => {
+    assert.ok(String(url).includes("generativelanguage.googleapis.com"));
+    calls++;
+    const body = JSON.parse(opts.body);
+    assert.match(
+      body.systemInstruction.parts[0].text,
+      /One well-targeted query is preferred/,
+    );
+    assert.match(body.systemInstruction.parts[0].text, /Daniel Vincent Kramer/);
+    assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "medium");
+    return answer([{ text: "2 + 2 is 4." }]);
+  };
+  const res = response();
+  await chat(req(), res);
+  assert.equal(calls, 1);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.sources, []);
+});
+test("a second distinct query remains possible after the first result", async () => {
+  process.env.TAVILY_API_KEY = "tavily-test";
+  let n = 0,
+    queries = [];
+  globalThis.fetch = async (url, opts) => {
+    const b = JSON.parse(opts.body);
+    if (String(url).includes("api.tavily.com")) {
+      queries.push(b.query);
+      return tavilyResult(b.query);
+    }
+    n++;
+    if (n === 1) return answer([call("first")]);
+    if (n === 2) {
+      assert.match(JSON.stringify(b.contents), /Snippet first/);
+      return answer([call("second")]);
+    }
+    assert.match(JSON.stringify(b.contents), /Snippet second/);
+    assert.equal(b.toolConfig.functionCallingConfig.mode, "NONE");
+    return answer([
+      { text: "https://example.com/first and https://example.com/second" },
+    ]);
+  };
+  const res = response();
+  await chat(req(), res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(queries, ["first", "second"]);
+  assert.equal(res.body.sources.length, 2);
 });
