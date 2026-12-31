@@ -40,9 +40,9 @@ test("model routing configuration retains the requested free models and Live 1",
     "gemini-helium",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
-    "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
+    "gemini-3.6-flash",
   ]);
   assert.equal(LIVE_MODEL, "gemini-live-1");
 });
