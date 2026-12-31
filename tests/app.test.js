@@ -7,7 +7,7 @@ import { ChatController } from "../public/js/chat.js";
 import { messageText } from "../public/js/model.js";
 import { updateTranscript } from "../public/js/render.js";
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-async function app() {
+async function app(fetchAnswer) {
   const window = new Window({ url: "http://localhost:3000" });
   window.document.write(await readFile("public/index.html", "utf8"));
   globalThis.window = window;
@@ -34,13 +34,16 @@ async function app() {
     connectCloud: async () => cloud,
     Intl,
     AbortSignal,
+    TextDecoder,
     setTimeout,
     clearTimeout,
     requestAnimationFrame: (fn) => fn(),
     matchMedia: () => ({ matches: false }),
-    fetch: async () => {
+    fetch: async (...args) => {
       calls++;
-      return new Response(JSON.stringify({ text: "Complete answer" }));
+      return fetchAnswer
+        ? fetchAnswer(...args)
+        : new Response(JSON.stringify({ text: "Complete answer" }));
     },
   });
   const script = (await readFile("public/script.js", "utf8")).replace(
@@ -115,4 +118,106 @@ test("mobile sidebar opens and closes and has a visible menu control", async () 
     a.document.getElementById("menu-button").getAttribute("aria-expanded"),
     "false",
   );
+});
+
+test("stream renders transient text and Stop retains prior messages without a partial save", async () => {
+  let stream,
+    aborted = false;
+  const a = await app((url, options) => {
+    stream = new ReadableStream({
+      start(controller) {
+        options.signal.addEventListener("abort", () => {
+          aborted = true;
+          controller.error(new DOMException("Aborted", "AbortError"));
+        });
+        controller.enqueue(
+          new TextEncoder().encode(
+            '{"type":"delta","text":"Trans' + 'ient"}\n',
+          ),
+        );
+      },
+    });
+    return new Response(stream, {
+      headers: { "Content-Type": "application/x-ndjson" },
+    });
+  });
+  const input = a.document.getElementById("message-input");
+  input.value = "Hello";
+  a.document
+    .getElementById("chat-form")
+    .dispatchEvent(new a.window.Event("submit", { cancelable: true }));
+  await tick();
+  await tick();
+  assert.match(
+    a.document.getElementById("chat-history").textContent,
+    /Transient/,
+  );
+  assert.equal(
+    a.document.getElementById("stop-button").classList.contains("hidden"),
+    false,
+  );
+  a.document.getElementById("stop-button").click();
+  await tick();
+  await tick();
+  assert.ok(aborted);
+  assert.doesNotMatch(
+    a.document.getElementById("chat-history").textContent,
+    /Transient/,
+  );
+  assert.equal(vm.runInContext("chat.current.messages.length", a.context), 1);
+  assert.equal(
+    a.document.getElementById("stop-button").classList.contains("hidden"),
+    true,
+  );
+});
+
+test("NDJSON fragmented chunks, fallback resets, and final citations are handled", async () => {
+  const events = [
+    { type: "delta", text: "Discard this" },
+    { type: "reset" },
+    { type: "search", count: 1 },
+    { type: "delta", text: "Real response" },
+    {
+      type: "done",
+      data: {
+        text: "Real response",
+        sources: [{ title: "Source", url: "https://example.com" }],
+      },
+    },
+  ];
+  const wire = events.map((e) => JSON.stringify(e) + "\n").join("");
+  const a = await app(
+    () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (let i = 0; i < wire.length; i += 13)
+              controller.enqueue(
+                new TextEncoder().encode(wire.slice(i, i + 13)),
+              );
+            controller.close();
+          },
+        }),
+        { headers: { "Content-Type": "application/x-ndjson" } },
+      ),
+  );
+  a.document.getElementById("message-input").value = "Question";
+  a.document
+    .getElementById("chat-form")
+    .dispatchEvent(new a.window.Event("submit", { cancelable: true }));
+  await tick();
+  await tick();
+  assert.doesNotMatch(
+    a.document.getElementById("chat-history").textContent,
+    /Discard this/,
+  );
+  assert.match(
+    a.document.getElementById("chat-history").textContent,
+    /Real response/,
+  );
+  assert.match(
+    a.document.getElementById("chat-history").textContent,
+    /Sources/,
+  );
+  assert.equal(vm.runInContext("chat.current.messages.length", a.context), 2);
 });

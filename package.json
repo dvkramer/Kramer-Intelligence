@@ -25,5 +25,13 @@
     "jsdom": "30.0.1",
     "katex": "0.18.7",
     "marked": "18.0.13"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "4.0.150",
+    "ai": "7.1.23",
+    "zod": "4.6.7"
+  },
+  "engines": {
+    "node": "22.x || 24.x"
   }
 }

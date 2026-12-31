@@ -1,11 +1,4 @@
-const allowed = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/heic",
-  "image/heif",
-  "application/pdf",
-]);
+import { MIME_TYPES, FILE_FORMATS } from "./file-types.js";
 const dataUrl = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -14,8 +7,7 @@ const dataUrl = (file) =>
     reader.readAsDataURL(file);
   });
 export async function readAttachment(file) {
-  if (!allowed.has(file.type))
-    throw new Error("Choose a PNG, JPEG, WebP, HEIC, HEIF, or PDF.");
+  if (!MIME_TYPES.has(file.type)) throw new Error(FILE_FORMATS);
   if (file.size > 15 * 1024 * 1024)
     throw new Error("Choose a file smaller than 15 MB.");
   let prepared = file;
@@ -48,7 +40,7 @@ export async function readAttachment(file) {
   }
   if (prepared.size > 2_800_000)
     throw new Error(
-      "This file is too large to send through the app. Use a smaller PDF or image (under 2.8 MB after compression).",
+      "This file is too large to send through the app. Use a smaller file (under 2.8 MB after compression).",
     );
   return {
     name: file.name,
