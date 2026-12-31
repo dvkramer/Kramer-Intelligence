@@ -45,14 +45,10 @@ async function turn(history) {
           upstream.push({ model: e.model, status: e.status, headersMs: e.elapsedMs });
         if (e.type === "fallback") {
           const last = upstream.at(-1);
-          if (e.reason === "transport-timeout") {
-            assert.equal(e.status, null);
-          } else {
-            assert.ok(e.status === 404 || e.status === 429 || (e.status >= 500 && e.status <= 599));
-            assert.equal(last?.model, e.model);
-            assert.equal(last.status, e.reason === "interaction" ? 200 : e.status);
-          }
-          fallbacks.push(e.reason === "transport-timeout" ? e.reason : e.status);
+          assert.ok(e.status === 404 || e.status === 429 || (e.status >= 500 && e.status <= 599));
+          assert.equal(last?.model, e.model);
+          assert.equal(last.status, e.reason === "interaction" ? 200 : e.status);
+          fallbacks.push(e.status);
         }
         if (e.type === "search") searches++;
         if (e.type === "search-result" && e.status === "ok")
