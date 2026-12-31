@@ -186,7 +186,7 @@ test("tool failure does not fall back to Google grounding and is disclosed", asy
   assert.match(res.body.text, /search was unavailable/i);
   assert.deepEqual(res.body.sources, []);
 });
-test("one parallel batch cannot exceed two Tavily requests", async () => {
+test("a parallel batch may make more than two distinct queries when needed", async () => {
   process.env.TAVILY_API_KEY = "tavily-test";
   let searches = 0,
     models = 0;
@@ -197,15 +197,15 @@ test("one parallel batch cannot exceed two Tavily requests", async () => {
       return tavilyResult(b.query);
     }
     if (++models === 1)
-      return answer(Array.from({ length: 9 }, (_, i) => call("q" + i)));
+      return answer(Array.from({ length: 4 }, (_, i) => call("q" + i)));
     return answer([{ text: "Limited answer" }]);
   };
   const res = response();
   await chat(req(), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.equal(searches, 2);
+  assert.equal(searches, 4);
   assert.equal(models, 2);
-  assert.match(res.body.text, /search limit/i);
+  assert.equal(res.body.sources.length, 4);
 });
 test("attachment-only opening message still receives system instructions", async () => {
   const attachment = [
@@ -472,7 +472,7 @@ test("Office, PDF, audio and video go through the SDK as validated inline data",
   }
 });
 
-test("repeated identical searches are cached and loop is bounded to three model steps", async () => {
+test("repeated identical searches are cached and loop is bounded to five model steps", async () => {
   process.env.TAVILY_API_KEY = "tavily-test";
   let searchCalls = 0,
     modelCalls = 0;
@@ -482,14 +482,14 @@ test("repeated identical searches are cached and loop is bounded to three model 
       return tavilyResult("repeat");
     }
     const body = JSON.parse(options.body);
-    if (++modelCalls < 3) return answer([call("repeat")]);
+    if (++modelCalls < 5) return answer([call("repeat")]);
     assert.equal(body.toolConfig.functionCallingConfig.mode, "NONE");
     return answer([{ text: "Final answer https://example.com/repeat" }]);
   };
   const res = response();
   await chat(req(), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.equal(modelCalls, 3);
+  assert.equal(modelCalls, 5);
   assert.equal(searchCalls, 1);
 });
 test("streaming fallback resets and attempts only the next model on quota failure", async () => {
@@ -537,7 +537,7 @@ test("the model may answer without spending a search credit even with Search ena
     const body = JSON.parse(opts.body);
     assert.match(
       body.systemInstruction.parts[0].text,
-      /One well-targeted query is preferred/,
+      /external service with a limited shared quota/,
     );
     assert.match(body.systemInstruction.parts[0].text, /Daniel Vincent Kramer/);
     assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "medium");
@@ -566,7 +566,6 @@ test("a second distinct query remains possible after the first result", async ()
       return answer([call("second")]);
     }
     assert.match(JSON.stringify(b.contents), /Snippet second/);
-    assert.equal(b.toolConfig.functionCallingConfig.mode, "NONE");
     return answer([
       { text: "https://example.com/first and https://example.com/second" },
     ]);
