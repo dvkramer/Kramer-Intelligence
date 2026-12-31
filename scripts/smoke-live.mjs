@@ -50,7 +50,7 @@ async function turn(history) {
           } else {
             assert.ok(e.status === 404 || e.status === 429 || (e.status >= 500 && e.status <= 599));
             assert.equal(last?.model, e.model);
-            assert.equal(last.status, e.status);
+            assert.equal(last.status, e.reason === "interaction" ? 200 : e.status);
           }
           fallbacks.push(e.reason === "transport-timeout" ? e.reason : e.status);
         }

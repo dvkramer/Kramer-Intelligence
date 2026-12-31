@@ -249,7 +249,7 @@ export class ChatController {
                 chat.progressLabel = "Searching the web…";
               else if (event.type === "fallback")
                 chat.progressLabel = event.model && event.nextModel
-                  ? `${event.model}: ${event.reason === "transport-timeout" ? "connection timed out" : `HTTP ${event.status}`}. Trying ${event.nextModel}…`
+                  ? `${event.model}: ${event.reason === "transport-timeout" ? "connection timed out" : `${event.reason === "interaction" ? "Google interaction error" : "HTTP"} ${event.status}`}. Trying ${event.nextModel}…`
                   : "Switching to another available model…";
               else if (event.type === "model-attempt")
                 chat.progressLabel = `Starting ${event.model}…`;
