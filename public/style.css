@@ -299,22 +299,15 @@ h1 {
   text-align: center;
 }
 .welcome-mark {
-  font-size: 30px;
-  letter-spacing: -0.06em;
-  font-weight: 700;
   display: inline-flex;
   position: relative;
   align-items: center;
-  gap: 8px;
   margin-bottom: 16px;
 }
-.welcome-mark span {
-  width: 8px;
-  height: 8px;
-  border-radius: 100%;
-  background: var(--accent);
-  align-self: flex-end;
-  margin-bottom: 12px;
+.welcome-mark img {
+  width: 84px;
+  height: 84px;
+  display: block;
 }
 #empty-state h2 {
   font-size: clamp(25px, 3vw, 36px);
