@@ -99,6 +99,21 @@ function showNotice(message) {
   $("notice").textContent = message;
   $("notice").classList.remove("hidden");
 }
+// The layout viewport can be taller than the actually visible area,
+// especially on mobile Safari and installed PWAs with the keyboard open.
+function fitViewport() {
+  const viewport = window.visualViewport;
+  if (viewport && Math.abs(viewport.scale - 1) > 0.01) return; // Keep pinch zoom accessible.
+  const height = Number.isFinite(viewport?.height)
+    ? viewport.height
+    : window.innerHeight;
+  if (!Number.isFinite(height) || height <= 0) return;
+  const top = Math.max(0, viewport?.offsetTop || 0);
+  const root = $("app-wrapper");
+  root.style.setProperty("--app-height", Math.floor(height) + "px");
+  root.style.setProperty("--app-top", Math.floor(top) + "px");
+  root.dataset.compact = String(height < 570);
+}
 function resizeInput() {
   $("message-input").style.height = "auto";
   $("message-input").style.height =
@@ -633,4 +648,8 @@ $("voice-mute").addEventListener("click", () => {
 });
 $("voice-end").addEventListener("click", endVoice);
 window.addEventListener("pagehide", endVoice);
+window.addEventListener("resize", fitViewport);
+window.visualViewport?.addEventListener("resize", fitViewport);
+window.visualViewport?.addEventListener("scroll", fitViewport);
+fitViewport();
 render();

@@ -221,3 +221,25 @@ test("NDJSON fragmented chunks, fallback resets, and final citations are handled
   );
   assert.equal(vm.runInContext("chat.current.messages.length", a.context), 2);
 });
+
+test("viewport sizing follows the visible area and does not break pinch zoom", async () => {
+  const a = await app();
+  const viewport = { height: 347.9, offsetTop: 17.8, scale: 1 };
+  Object.defineProperty(a.window, "visualViewport", {
+    configurable: true,
+    value: viewport,
+  });
+  vm.runInContext("fitViewport()", a.context);
+  const root = a.document.getElementById("app-wrapper");
+  assert.equal(root.style.getPropertyValue("--app-height"), "347px");
+  assert.equal(root.style.getPropertyValue("--app-top"), "17px");
+  assert.equal(root.dataset.compact, "true");
+  viewport.scale = 2;
+  viewport.height = 170;
+  vm.runInContext("fitViewport()", a.context);
+  assert.equal(root.style.getPropertyValue("--app-height"), "347px");
+  Object.assign(viewport, { scale: 1, height: 800, offsetTop: 0 });
+  vm.runInContext("fitViewport()", a.context);
+  assert.equal(root.style.getPropertyValue("--app-height"), "800px");
+  assert.equal(root.dataset.compact, "false");
+});
