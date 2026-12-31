@@ -103,10 +103,11 @@ export default async function handler(req, res) {
     const message =
       error instanceof RequestError ? error.message : publicApiError(status);
     if (streaming) {
-      emit({ type: "error", status, error: message });
+      emit({ type: "error", status, error: message, ...(error.retryAfter ? { retryAfter: error.retryAfter } : {}) });
       return res.end();
     }
-    if (status === 429) res.setHeader("Retry-After", "60");
+    if (error.retryAfter) res.setHeader("Retry-After", String(error.retryAfter));
+    else if (status === 429) res.setHeader("Retry-After", "60");
     return res.status(status).json({ error: message });
   } finally {
     clearInterval(heartbeat);
