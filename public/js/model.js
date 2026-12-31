@@ -46,8 +46,15 @@ export function makePayload(messages, settings = {}) {
       .filter((p) => typeof p?.text === "string" || p?.inlineData)
       .map(copy),
   }));
+  // Drop only old complete turns from the outgoing request, never from
+  // saved chat history. Reserve room for the streaming transport flag.
   const payload = { history, ...settings };
-  if (byteSize(payload) > MAX_REQUEST_BYTES)
+  while (history.length > 1 && byteSize(payload) > MAX_REQUEST_BYTES - 128) {
+    history.shift();
+    while (history.length > 1 && history[0].role !== "user") history.shift();
+    payload.contextTrimmed = true;
+  }
+  if (byteSize(payload) > MAX_REQUEST_BYTES - 128)
     throw new Error(
       "This conversation and its files are too large to send. Start a new chat or use smaller files.",
     );

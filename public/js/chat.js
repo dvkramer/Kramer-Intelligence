@@ -6,6 +6,7 @@ import {
   checkDocument,
   mergeMessages,
 } from "./model.js";
+import { fileKind } from "./file-types.js";
 
 export class ChatController {
   constructor({
@@ -92,6 +93,8 @@ export class ChatController {
     if (oldUid && oldUid !== user?.uid) {
       this.unsubscribe();
       this.selection++;
+      for (const c of this.locals)
+        if (c.isSynced || c.saveId) c.requestController?.abort();
       this.locals = this.locals.filter((c) => !c.isSynced && !c.saveId);
       if (this.current.isSynced || this.current.saveId) {
         this.current = newConversation();
@@ -136,11 +139,11 @@ export class ChatController {
       });
       parts.push({
         fileInfoForDisplay: {
-          type: attachment.mimeType === "application/pdf" ? "pdf" : "image",
+          type: fileKind(attachment.mimeType),
           name: attachment.name,
-          ...(attachment.mimeType === "application/pdf"
-            ? {}
-            : { dataUrl: attachment.data }),
+          ...(attachment.mimeType.startsWith("image/")
+            ? { dataUrl: attachment.data }
+            : {}),
         },
       });
     }
@@ -202,6 +205,9 @@ export class ChatController {
     };
     await this.run(chat);
   }
+  stop() {
+    this.current.requestController?.abort();
+  }
   async run(chat) {
     const job = chat.pending;
     if (!job || chat.busy) return;
@@ -214,7 +220,49 @@ export class ChatController {
       }
       if (!this.authorized(chat, job.uid)) return;
       if (!job.answer) {
-        const data = await this.request(job.payload);
+        const controller = new AbortController();
+        chat.requestController = controller;
+        chat.inFlight = {
+          role: "model",
+          id: newId(),
+          parts: [{ text: "" }],
+          transient: true,
+        };
+        this.changed();
+        let data;
+        try {
+          data = await this.request(job.payload, {
+            signal: controller.signal,
+            progress: (event) => {
+              if (controller.signal.aborted || !this.authorized(chat, job.uid))
+                return;
+              if (event.type === "reset") {
+                chat.inFlight.parts[0].text = "";
+                chat.progressLabel = "Thinking…";
+              } else if (
+                event.type === "delta" &&
+                typeof event.text === "string"
+              ) {
+                chat.inFlight.parts[0].text += event.text;
+                chat.progressLabel = "Writing…";
+              } else if (event.type === "search")
+                chat.progressLabel = "Searching the web…";
+              else return;
+              if (this.current === chat) this.changed();
+            },
+          });
+          controller.signal.throwIfAborted();
+        } catch (error) {
+          if (controller.signal.aborted)
+            throw new Error(
+              "Stopped. Your conversation is kept; retry whenever you're ready.",
+            );
+          throw error;
+        } finally {
+          chat.requestController = null;
+          chat.inFlight = null;
+          chat.progressLabel = null;
+        }
         const parts = [{ text: data.text }];
         if (data.searchSuggestionHtml)
           parts.push({ searchSuggestionHtml: data.searchSuggestionHtml });

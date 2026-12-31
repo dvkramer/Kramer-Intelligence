@@ -1,12 +1,12 @@
 # Privacy Policy
 
-Last updated: September 16, 2026
+Last updated: December 31, 2026
 
 Kramer Superintelligence is a Gemini-powered chat application operated by Daniel Vincent Kramer. This page describes how the application handles your information.
 
 ## Conversations and attachments
 
-Your messages, relevant conversation history, and attached images or PDFs are sent through our Vercel backend to Google's Gemini Developer API to generate answers. Search mode can use Google's Search grounding service. The backend uses your supplied timezone and, where available, Vercel's approximate city/region headers to provide date and location context. It no longer makes a separate IP-API.com lookup.
+Your messages, relevant conversation history, and attached images, documents, audio or video are sent through our Vercel backend to Google's Gemini Developer API to generate answers. When Search is enabled and the model uses web search, the model-generated query is sent to Tavily to retrieve public web results. The tool is instructed not to include sensitive details in queries; avoid submitting secrets in a Search-enabled conversation. Google Search grounding is not used. The backend uses your supplied timezone and, where available, Vercel's approximate city/region headers to provide date and location context. It no longer makes a separate IP-API.com lookup.
 
 The application does not intentionally log conversation bodies, attachments, API keys, or audio. Vercel and Google may maintain service, request, or security logs under their own policies. Requests use the Gemini free tier; Google may use submitted content to improve its products under its applicable Gemini API terms. Do not submit information you do not want those services to process.
 
@@ -35,6 +35,7 @@ We do not save raw microphone recordings or generated audio in Firebase. Transcr
 ## Service providers
 
 - **Google Gemini API:** processes conversation content, attachments, voice, and contextual information to generate responses.
+- **Tavily:** processes model-generated public web search queries.
 - **Firebase Authentication and Firestore:** manage accounts and optional saved/shared chats.
 - **Vercel:** hosts the site and backend and provides request metadata such as approximate location.
 

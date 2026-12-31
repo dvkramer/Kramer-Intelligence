@@ -27,21 +27,60 @@ const chat = new ChatController({
   error: showError,
   notice: showNotice,
 });
-async function requestAnswer(payload) {
+async function requestAnswer(payload, { signal, progress = () => {} } = {}) {
+  const timeout = AbortSignal.timeout(125_000);
   const response = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(65_000),
+    body: JSON.stringify({ ...payload, stream: true }),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok)
-    throw new Error(
-      data.error ||
-        (response.status === 413
-          ? "The conversation is too large to send. Use a smaller file or a new chat."
-          : "The request failed. Please try again."),
-    );
+  let data;
+  if (
+    response.ok &&
+    response.headers.get("content-type")?.includes("application/x-ndjson")
+  ) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "",
+      final = null;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+        if (buffer.length > 2_000_000)
+          throw new Error("The response was too large.");
+        for (const line of lines) {
+          if (!line) continue;
+          const event = JSON.parse(line);
+          if (event.type === "done") final = event.data;
+          else if (event.type === "error")
+            throw new Error(event.error || "The request failed.");
+          else progress(event);
+        }
+        if (done) break;
+      }
+      if (buffer.trim() || !final)
+        throw new Error(
+          "The connection ended before the answer finished. Please retry.",
+        );
+      data = final;
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  } else {
+    data = await response.json().catch(() => ({}));
+    if (!response.ok)
+      throw new Error(
+        data.error ||
+          (response.status === 413
+            ? "The conversation is too large to send. Use a smaller file or a new chat."
+            : "The request failed. Please try again."),
+      );
+  }
   if (typeof data.text !== "string" || !data.text.trim())
     throw new Error("Gemini returned an empty answer. Please retry.");
   return data;
@@ -115,11 +154,17 @@ function render() {
   $("share-chat-button").classList.toggle("hidden", !current.isSynced);
   $("share-chat-button").disabled = busy;
   $("send-button").disabled = busy || fileReading;
+  $("send-button").classList.toggle("hidden", !!current.requestController);
+  $("stop-button").classList.toggle("hidden", !current.requestController);
+  $("loading-text").textContent = current.progressLabel || "Thinking…";
   $("voice-button").disabled = busy || fileReading;
   $("attach-button").disabled = busy || fileReading;
   $("study-mode-button").disabled = inVoice;
   $("message-input").disabled = !!inVoice;
-  updateTranscript($("chat-history"), current.messages, {
+  const visibleMessages = current.inFlight?.parts[0].text
+    ? [...current.messages, current.inFlight]
+    : current.messages;
+  updateTranscript($("chat-history"), visibleMessages, {
     busy,
     edit: editMessage,
     regenerate: (message) =>
@@ -133,7 +178,7 @@ function render() {
     $("filename-preview").textContent = file.name;
     $("image-preview").classList.toggle(
       "hidden",
-      file.mimeType === "application/pdf",
+      !file.mimeType.startsWith("image/"),
     );
     if (file.mimeType.startsWith("image/")) $("image-preview").src = file.data;
   } else $("image-preview").removeAttribute("src");
@@ -253,6 +298,7 @@ async function submitMessage(event) {
   }
 }
 $("chat-form").addEventListener("submit", submitMessage);
+$("stop-button").addEventListener("click", () => chat.stop());
 $("message-input").addEventListener("input", () => {
   chat.current.draft = $("message-input").value;
   resizeInput();

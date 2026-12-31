@@ -6,12 +6,15 @@ import {
   prepareHistory,
   systemPrompt,
   CHAT_MODELS,
-  SEARCH_MODELS,
+  LIVE_MODEL,
 } from "../lib/gemini.js";
 const originalFetch = globalThis.fetch,
-  oldKey = process.env.GEMINI_API_KEY;
+  oldKey = process.env.GEMINI_API_KEY,
+  oldTavily = process.env.TAVILY_API_KEY;
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  if (oldTavily === undefined) delete process.env.TAVILY_API_KEY;
+  else process.env.TAVILY_API_KEY = oldTavily;
   if (oldKey === undefined) delete process.env.GEMINI_API_KEY;
   else process.env.GEMINI_API_KEY = oldKey;
 });
@@ -53,10 +56,11 @@ const answer = (parts) =>
     }),
     { status: 200 },
   );
-test("legacy requests remain non-streaming JSON and use a free Search model", async () => {
+test("legacy requests are JSON, modern, and explicitly note missing search", async () => {
+  delete process.env.TAVILY_API_KEY;
   let sent;
   globalThis.fetch = async (url, options) => {
-    sent = { url, options, body: JSON.parse(options.body) };
+    sent = { url: String(url), options, body: JSON.parse(options.body) };
     return answer([
       { text: "First " },
       { text: "private", thought: true },
@@ -65,80 +69,143 @@ test("legacy requests remain non-streaming JSON and use a free Search model", as
   };
   const res = response();
   await chat(req(), res);
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.body.text, "First second.");
-  assert.equal(res.body.modelUsed, SEARCH_MODELS[0]);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.match(res.body.text, /^First second\./);
+  assert.match(res.body.text, /search was unavailable/i);
+  assert.equal(res.body.modelUsed, CHAT_MODELS[0]);
   assert.match(sent.url, /:generateContent$/);
-  assert.ok(sent.body.tools[0].google_search);
+  assert.ok(!JSON.stringify(sent.body).includes("google_search"));
   assert.ok(sent.body.systemInstruction);
   assert.equal(sent.body.contents[0].parts[0].text, "Hello");
-  assert.equal(sent.options.headers["x-goog-api-key"], "test-key");
+  assert.equal(
+    new Headers(sent.options.headers).get("x-goog-api-key"),
+    "test-key",
+  );
   assert.ok(!sent.url.includes("test-key"));
 });
-test("ordinary chat uses modern models without a paid Search tool", async () => {
+test("ordinary chat uses modern models without any search tool", async () => {
+  process.env.TAVILY_API_KEY = "test-tavily";
   globalThis.fetch = async (url, options) => {
-    assert.ok(url.includes(CHAT_MODELS[0]));
-    assert.equal(JSON.parse(options.body).tools, undefined);
+    assert.ok(String(url).includes(CHAT_MODELS[0]));
+    assert.ok(
+      !JSON.stringify(JSON.parse(options.body).tools || []).includes(
+        "web_search",
+      ),
+    );
     return answer([{ text: "OK" }]);
   };
   const res = response();
   await chat(req({ history, searchEnabled: false }), res);
   assert.equal(res.body.text, "OK");
 });
-test("search uses Tavily retrieval and modern models when TAVILY_API_KEY is set", async () => {
-  const oldTavily = process.env.TAVILY_API_KEY;
+const call = (q, signature = "c2ln") => ({
+  functionCall: { name: "web_search", args: { query: q } },
+  thoughtSignature: signature,
+});
+const tavilyResult = (q) =>
+  new Response(
+    JSON.stringify({
+      results: [
+        {
+          title: "Example " + q,
+          content: "Snippet " + q,
+          url: "https://example.com/" + q,
+        },
+      ],
+    }),
+  );
+test("model chooses repeated parallel Tavily tool calls, receives results and cites them", async () => {
   process.env.TAVILY_API_KEY = "tavily-test";
   const calls = [];
+  let modelCalls = 0;
   globalThis.fetch = async (url, options) => {
-    calls.push({ url, options, body: JSON.parse(options.body) });
+    url = String(url);
+    const body = JSON.parse(options.body);
+    calls.push({ url, body });
     if (url === "https://api.tavily.com/search") {
-      assert.equal(options.headers.Authorization, "Bearer tavily-test");
-      return new Response(
-        JSON.stringify({
-          results: [
-            {
-              title: "Example",
-              content: "Snippet text",
-              url: "https://example.com/a",
-            },
-          ],
-        }),
-        { status: 200 },
+      assert.equal(
+        new Headers(options.headers).get("Authorization"),
+        "Bearer tavily-test",
       );
+      assert.equal(body.search_depth, "basic");
+      assert.equal(body.max_results, 5);
+      return tavilyResult(body.query);
     }
-    return answer([{ text: "Answer from context" }]);
-  };
-  try {
-    const res = response();
-    await chat(req(), res);
-    assert.equal(res.statusCode, 200);
-    assert.equal(res.body.text, "Answer from context");
-    assert.equal(res.body.modelUsed, CHAT_MODELS[0]);
-    assert.deepEqual(res.body.sources, [
-      { title: "Example", url: "https://example.com/a" },
-    ]);
-    const tavilyCall = calls.find(
-      (c) => c.url === "https://api.tavily.com/search",
-    );
-    assert.equal(tavilyCall.body.query, "Hello");
-    assert.equal(tavilyCall.body.search_depth, "basic");
-    assert.equal(tavilyCall.body.max_results, 5);
-    const geminiCall = calls.find((c) =>
-      c.url.includes("generativelanguage.googleapis.com"),
-    );
-    assert.equal(geminiCall.body.tools, undefined);
+    assert.ok(url.includes(CHAT_MODELS[0]));
+    assert.ok(!JSON.stringify(body).includes("google_search"));
     assert.ok(
-      geminiCall.body.systemInstruction.parts[0].text.includes(
-        "CONTEXT FROM WEB SEARCH",
+      body.tools.some((t) =>
+        t.functionDeclarations?.some((f) => f.name === "web_search"),
       ),
     );
-    assert.ok(
-      geminiCall.body.systemInstruction.parts[0].text.includes("Snippet text"),
-    );
-  } finally {
-    if (oldTavily === undefined) delete process.env.TAVILY_API_KEY;
-    else process.env.TAVILY_API_KEY = oldTavily;
-  }
+    modelCalls++;
+    if (modelCalls === 1) return answer([call("first"), call("second")]);
+    if (modelCalls === 2) {
+      assert.match(JSON.stringify(body.contents), /Snippet first/);
+      assert.match(JSON.stringify(body.contents), /Snippet second/);
+      assert.match(JSON.stringify(body.contents), /thoughtSignature/);
+      return answer([call("third")]);
+    }
+    assert.match(JSON.stringify(body.contents), /Snippet third/);
+    return answer([
+      {
+        text: "Answer [source](https://example.com/third) and https://example.com/first",
+      },
+    ]);
+  };
+  const res = response();
+  await chat(req(), res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(modelCalls, 3);
+  assert.equal(
+    calls[0].url.includes("generativelanguage.googleapis.com"),
+    true,
+  );
+  assert.equal(calls.filter((c) => c.url.includes("api.tavily.com")).length, 3);
+  assert.deepEqual(
+    new Set(res.body.sources.map((s) => s.url)),
+    new Set(["https://example.com/first", "https://example.com/third"]),
+  );
+  assert.equal(res.body.modelUsed, CHAT_MODELS[0]);
+});
+test("tool failure does not fall back to Google grounding and is disclosed", async () => {
+  process.env.TAVILY_API_KEY = "tavily-test";
+  let modelCalls = 0;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes("api.tavily.com"))
+      return new Response("{}", { status: 503 });
+    const b = JSON.parse(options.body);
+    assert.ok(!JSON.stringify(b).includes("google_search"));
+    if (++modelCalls === 1) return answer([call("news")]);
+    assert.match(JSON.stringify(b.contents), /unavailable/);
+    return answer([{ text: "A best effort answer" }]);
+  };
+  const res = response();
+  await chat(req(), res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.match(res.body.text, /search was unavailable/i);
+  assert.deepEqual(res.body.sources, []);
+});
+test("one parallel batch cannot exceed four Tavily requests", async () => {
+  process.env.TAVILY_API_KEY = "tavily-test";
+  let searches = 0,
+    models = 0;
+  globalThis.fetch = async (url, options) => {
+    const b = JSON.parse(options.body);
+    if (String(url).includes("api.tavily.com")) {
+      searches++;
+      return tavilyResult(b.query);
+    }
+    if (++models === 1)
+      return answer(Array.from({ length: 9 }, (_, i) => call("q" + i)));
+    return answer([{ text: "Limited answer" }]);
+  };
+  const res = response();
+  await chat(req(), res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(searches, 4);
+  assert.equal(models, 2);
+  assert.match(res.body.text, /search limit/i);
 });
 test("attachment-only opening message still receives system instructions", async () => {
   const attachment = [
@@ -211,7 +278,7 @@ test("only transient/model availability failures fall back", async () => {
   const fallback = response();
   await chat(req(), fallback);
   assert.equal(calls, 2);
-  assert.equal(fallback.body.text, "fallback");
+  assert.match(fallback.body.text, /^fallback/);
 });
 test("429 is preserved, bounded, and provides retry guidance", async () => {
   let calls = 0;
@@ -221,7 +288,7 @@ test("429 is preserved, bounded, and provides retry guidance", async () => {
   };
   const res = response();
   await chat(req(), res);
-  assert.equal(calls, SEARCH_MODELS.length);
+  assert.equal(calls, CHAT_MODELS.length);
   assert.equal(res.statusCode, 429);
   assert.equal(res.headers["Retry-After"], "60");
 });
@@ -271,7 +338,7 @@ test("safety and truncated responses are distinguished", async () => {
   const partial = response();
   await chat(req(), partial);
   assert.equal(partial.body.truncated, true);
-  assert.equal(partial.body.text, "Partial answer");
+  assert.match(partial.body.text, /^Partial answer/);
 });
 test("Live issues a constrained, expiring single-use token, never the server key", async () => {
   let request;
@@ -282,6 +349,11 @@ test("Live issues a constrained, expiring single-use token, never the server key
   const res = response();
   await live(req({ isStudyModeActive: true }), res);
   assert.equal(res.statusCode, 200);
+  assert.equal(res.body.model, LIVE_MODEL);
+  assert.equal(
+    request.body.bidiGenerateContentSetup.model,
+    "models/gemini-live-1",
+  );
   assert.ok(request.url.endsWith("/v1beta/auth_tokens"));
   assert.equal(request.body.uses, 1);
   assert.deepEqual(
@@ -312,4 +384,146 @@ test("Live rejects cross-origin and non-JSON requests before token creation", as
   const plain = response();
   await live(request, plain);
   assert.equal(plain.statusCode, 415);
+});
+
+function sse(parts, reason = "STOP") {
+  const payload = {
+    candidates: [{ content: { role: "model", parts }, finishReason: reason }],
+  };
+  return new Response("data: " + JSON.stringify(payload) + "\n\n", {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+function streamingResponse() {
+  const res = response();
+  res.events = [];
+  res.write = (data) => res.events.push(JSON.parse(data));
+  return res;
+}
+test("streaming uses the actual Google provider stream, tool loop, and authoritative final event", async () => {
+  process.env.TAVILY_API_KEY = "tavily-test";
+  let n = 0;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes("api.tavily.com")) return tavilyResult("test");
+    assert.match(String(url), /:streamGenerateContent/);
+    const b = JSON.parse(options.body);
+    assert.ok(!JSON.stringify(b).includes("google_search"));
+    if (++n === 1) return sse([call("test")]);
+    assert.match(JSON.stringify(b), /Snippet test/);
+    return sse([{ text: "Answered https://example.com/test" }]);
+  };
+  const res = streamingResponse();
+  await chat(req({ history, stream: true }), res);
+  assert.equal(n, 2);
+  assert.ok(res.events.some((e) => e.type === "search"));
+  assert.ok(res.events.some((e) => e.type === "delta"));
+  assert.equal(res.events.at(-1).type, "done", JSON.stringify(res.events));
+  assert.equal(
+    res.events.at(-1).data.text,
+    "Answered https://example.com/test",
+  );
+  assert.deepEqual(res.events.at(-1).data.sources, [
+    { title: "Example test", url: "https://example.com/test" },
+  ]);
+});
+test("the model chain is exact and advances on every 5xx, never 400 or 403", async () => {
+  const seen = [];
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    return seen.length < 4
+      ? new Response("{}", { status: 507 })
+      : answer([{ text: "ok" }]);
+  };
+  const res = response();
+  await chat(req({ history, searchEnabled: false }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.modelUsed, "gemini-3.5-flash-lite");
+  assert.deepEqual(
+    seen.map((u) => u.split("/models/")[1].split(":")[0]),
+    CHAT_MODELS,
+  );
+});
+test("Office, PDF, audio and video go through the SDK as validated inline data", async () => {
+  for (const mimeType of [
+    "application/pdf",
+    "audio/mpeg",
+    "video/mp4",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ]) {
+    globalThis.fetch = async (_, opts) => {
+      const b = JSON.parse(opts.body);
+      assert.deepEqual(b.contents[0].parts[0].inlineData, {
+        mimeType,
+        data: "YWJj",
+      });
+      return answer([{ text: "parsed" }]);
+    };
+    const res = response();
+    await chat(
+      req({
+        searchEnabled: false,
+        history: [
+          { role: "user", parts: [{ inlineData: { mimeType, data: "YWJj" } }] },
+        ],
+      }),
+      res,
+    );
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  }
+});
+
+test("repeated identical searches are cached and loop is bounded to five model steps", async () => {
+  process.env.TAVILY_API_KEY = "tavily-test";
+  let searchCalls = 0,
+    modelCalls = 0;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes("api.tavily.com")) {
+      searchCalls++;
+      return tavilyResult("repeat");
+    }
+    const body = JSON.parse(options.body);
+    if (++modelCalls < 5) return answer([call("repeat")]);
+    assert.equal(body.toolConfig.functionCallingConfig.mode, "NONE");
+    return answer([{ text: "Final answer https://example.com/repeat" }]);
+  };
+  const res = response();
+  await chat(req(), res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(modelCalls, 5);
+  assert.equal(searchCalls, 1);
+});
+test("streaming fallback resets and attempts only the next model on quota failure", async () => {
+  let models = 0;
+  globalThis.fetch = async (url) => {
+    const model = CHAT_MODELS[models++];
+    assert.ok(String(url).includes(model));
+    return models === 1
+      ? new Response("{}", { status: 429 })
+      : sse([{ text: "fallback answer" }]);
+  };
+  const res = streamingResponse();
+  await chat(req({ history, stream: true, searchEnabled: false }), res);
+  assert.equal(models, 2);
+  assert.ok(res.events.some((e) => e.type === "reset"));
+  assert.equal(res.events.at(-1).type, "done", JSON.stringify(res.events));
+  assert.equal(res.events.at(-1).data.modelUsed, CHAT_MODELS[1]);
+});
+test("long history retains the latest user turn when token count exceeds context", async () => {
+  const history = [
+    { role: "user", parts: [{ text: "x".repeat(240000) }] },
+    { role: "model", parts: [{ text: "old" }] },
+    { role: "user", parts: [{ text: "Latest" }] },
+  ];
+  globalThis.fetch = async (url, options) => {
+    if (String(url).endsWith(":countTokens"))
+      return new Response(JSON.stringify({ totalTokens: 1_500_000 }));
+    const body = JSON.parse(options.body);
+    assert.equal(body.contents.length, 1);
+    assert.equal(body.contents[0].parts[0].text, "Latest");
+    return answer([{ text: "Retained latest" }]);
+  };
+  const res = response();
+  await chat(req({ history, searchEnabled: false }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.contextTrimmed, true);
 });

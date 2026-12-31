@@ -1,11 +1,11 @@
 {
   "name": "Kramer Superintelligence",
-  "short_name": "Kramer Superintelligence",
+  "short_name": "KSI",
   "description": "Chat with Kramer Superintelligence AI",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#121212",
-  "theme_color": "#1f1f1f",
+  "background_color": "#16181c",
+  "theme_color": "#16181c",
   "icons": [
     {
       "src": "/icons/icon-192x192.png",
@@ -25,5 +25,7 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "/",
+  "scope": "/"
 }

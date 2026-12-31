@@ -1,4 +1,5 @@
 import { messageText } from "./model.js";
+import { fileKind } from "./file-types.js";
 
 function button(label, action, className = "message-action") {
   const el = document.createElement("button");
@@ -80,7 +81,9 @@ export function renderMessage(message, { edit, regenerate, busy }) {
   entry.dataset.messageId = message.id;
   entry.setAttribute(
     "aria-label",
-    message.role === "user" ? "Your message" : "Kramer Superintelligence response",
+    message.role === "user"
+      ? "Your message"
+      : "Kramer Superintelligence response",
   );
   const body = document.createElement("div");
   body.className = "message-body";
@@ -104,7 +107,9 @@ export function renderMessage(message, { edit, regenerate, busy }) {
     } else {
       const file = document.createElement("div");
       file.className = "message-file";
-      file.textContent = `PDF · ${info?.name || "Attached document"}`;
+      const kind =
+        info?.type || fileKind(inline?.mimeType || "application/pdf");
+      file.textContent = `${kind === "pdf" ? "PDF" : kind[0].toUpperCase() + kind.slice(1)} · ${info?.name || "Attached file"}`;
       body.append(file);
     }
   }
@@ -159,6 +164,10 @@ export function renderMessage(message, { edit, regenerate, busy }) {
       box.append(link);
     }
     if (box.childElementCount > 1) body.append(box);
+  }
+  if (message.transient) {
+    entry.append(body);
+    return entry;
   }
   const actions = document.createElement("div");
   actions.className = "message-actions";

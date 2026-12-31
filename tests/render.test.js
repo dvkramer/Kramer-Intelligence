@@ -116,7 +116,7 @@ test("cloud updates retain unchanged transcript nodes and remove deleted ones", 
   assert.equal(container.children.length, 1);
   assert.equal(container.firstChild.dataset.messageId, "2");
 });
-test("page structure has unique IDs, accessible composer, and no streaming/Stop control", async () => {
+test("page structure has unique IDs, accessible composer, and accessible Stop control", async () => {
   document.body.innerHTML = await readFile("public/index.html", "utf8");
   const ids = [...document.querySelectorAll("[id]")].map((e) => e.id);
   assert.equal(new Set(ids).size, ids.length);
@@ -125,9 +125,8 @@ test("page structure has unique IDs, accessible composer, and no streaming/Stop 
     document.querySelector("#menu-button").classList.contains("hidden"),
     false,
   );
-  assert.ok(
-    ![...document.querySelectorAll("button")].some((b) =>
-      /\bstop\b/i.test(b.textContent),
-    ),
-  );
+  const stop = document.querySelector("#stop-button");
+  assert.equal(stop.type, "button");
+  assert.equal(stop.getAttribute("aria-label"), "Stop generating");
+  assert.ok(stop.classList.contains("hidden"));
 });
