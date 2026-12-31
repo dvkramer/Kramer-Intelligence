@@ -537,7 +537,7 @@ test("the model may answer without spending a search credit even with Search ena
     const body = JSON.parse(opts.body);
     assert.match(
       body.systemInstruction.parts[0].text,
-      /external service with a limited shared quota/,
+      /do not sacrifice answer quality to avoid a useful search/,
     );
     assert.match(body.systemInstruction.parts[0].text, /Daniel Vincent Kramer/);
     assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, "medium");
