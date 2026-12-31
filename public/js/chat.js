@@ -251,6 +251,8 @@ export class ChatController {
                 chat.progressLabel = event.model && event.nextModel
                   ? `${event.model}: ${event.reason === "transport-timeout" ? "connection timed out" : `${event.reason === "interaction" ? "Google interaction error" : "HTTP"} ${event.status}`}. Trying ${event.nextModel}…`
                   : "Switching to another available model…";
+              else if (event.type === "provider-deferred")
+                chat.progressLabel = `${event.model}: Google requested a retry delay (HTTP ${event.status}). Trying the next available model…`;
               else if (event.type === "model-attempt")
                 chat.progressLabel = `Starting ${event.model}…`;
               else if (event.type === "provider-request")
