@@ -1,4 +1,4 @@
-# Kramer Intelligence
+# Kramer Superintelligence
 
 A small Gemini chat app: complete text replies, web search, Study Mode, images/PDFs, optional Firebase accounts and shared saved chats, and Live voice.
 

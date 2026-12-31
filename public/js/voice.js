@@ -102,7 +102,7 @@ export class LiveVoice {
               this.onCaption(
                 [
                   this.inputText && `You: ${this.inputText}`,
-                  this.outputText && `KI: ${this.outputText}`,
+                  this.outputText && `KSI: ${this.outputText}`,
                 ]
                   .filter(Boolean)
                   .join("\n"),

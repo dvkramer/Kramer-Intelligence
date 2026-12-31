@@ -2,7 +2,7 @@
 
 Last updated: September 16, 2026
 
-Kramer Intelligence is a Gemini-powered chat application operated by Daniel Vincent Kramer. This page describes how the application handles your information.
+Kramer Superintelligence is a Gemini-powered chat application operated by Daniel Vincent Kramer. This page describes how the application handles your information.
 
 ## Conversations and attachments
 

@@ -80,7 +80,7 @@ export function renderMessage(message, { edit, regenerate, busy }) {
   entry.dataset.messageId = message.id;
   entry.setAttribute(
     "aria-label",
-    message.role === "user" ? "Your message" : "Kramer Intelligence response",
+    message.role === "user" ? "Your message" : "Kramer Superintelligence response",
   );
   const body = document.createElement("div");
   body.className = "message-body";

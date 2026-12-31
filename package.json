@@ -1,7 +1,7 @@
 {
   "name": "kramer-intelligence",
   "version": "1.0.0",
-  "description": "Kramer Intelligence - AI Chat interface using Gemini API",
+  "description": "Kramer Superintelligence - AI Chat interface using Gemini API",
   "main": "api/chat.js",
   "scripts": {
     "dev": "node scripts/dev-server.js",

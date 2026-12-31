@@ -128,7 +128,7 @@ test("malformed input fails before any Gemini call and timezone falls back", asy
   }
   assert.ok(
     systemPrompt({ timezone: "not/a/timezone" }).includes(
-      "Kramer Intelligence",
+      "Kramer Superintelligence",
     ),
   );
 });
