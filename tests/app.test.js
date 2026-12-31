@@ -6,6 +6,7 @@ import { Window } from "happy-dom";
 import { ChatController } from "../public/js/chat.js";
 import { messageText } from "../public/js/model.js";
 import { updateTranscript } from "../public/js/render.js";
+import { awaitWithSignal } from "../public/js/transport.js";
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 async function app(fetchAnswer) {
   const window = new Window({ url: "http://localhost:3000" });
@@ -30,6 +31,7 @@ async function app(fetchAnswer) {
     ChatController,
     messageText,
     updateTranscript,
+    awaitWithSignal,
     readAttachment: async () => {},
     connectCloud: async () => cloud,
     Intl,
@@ -242,4 +244,110 @@ test("viewport sizing follows the visible area and does not break pinch zoom", a
   vm.runInContext("fitViewport()", a.context);
   assert.equal(root.style.getPropertyValue("--app-height"), "800px");
   assert.equal(root.dataset.compact, "false");
+});
+
+test("a complete answer commits immediately even if the socket and cancellation remain open", async () => {
+  const a = await app(
+    () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(
+              new TextEncoder().encode(
+                JSON.stringify({
+                  type: "done",
+                  data: { text: "Final answer" },
+                }) + "\n",
+              ),
+            );
+          },
+          cancel() {
+            return new Promise(() => {});
+          },
+        }),
+        { headers: { "content-type": "application/x-ndjson" } },
+      ),
+  );
+  a.document.getElementById("message-input").value = "Hi";
+  a.document
+    .getElementById("chat-form")
+    .dispatchEvent(new a.window.Event("submit", { cancelable: true }));
+  await tick();
+  await tick();
+  assert.equal(vm.runInContext("chat.current.busy", a.context), false);
+  assert.match(
+    a.document.getElementById("chat-history").textContent,
+    /Final answer/,
+  );
+  assert.equal(vm.runInContext("chat.current.messages.length", a.context), 2);
+});
+test("terminal error with open socket releases composer, Retry retains the same turn without duplicates", async () => {
+  let n = 0;
+  const a = await app(
+    () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            const e =
+              ++n === 1
+                ? {
+                    type: "error",
+                    status: 429,
+                    error: "Quota temporarily exhausted",
+                  }
+                : { type: "done", data: { text: "Recovered answer" } };
+            c.enqueue(new TextEncoder().encode(JSON.stringify(e) + "\n"));
+          },
+          cancel() {
+            return new Promise(() => {});
+          },
+        }),
+        { headers: { "content-type": "application/x-ndjson" } },
+      ),
+  );
+  a.document.getElementById("message-input").value = "Follow up";
+  a.document
+    .getElementById("chat-form")
+    .dispatchEvent(new a.window.Event("submit", { cancelable: true }));
+  await tick();
+  await tick();
+  assert.equal(vm.runInContext("chat.current.busy", a.context), false);
+  assert.match(a.document.getElementById("error-text").textContent, /Quota/);
+  assert.equal(vm.runInContext("chat.current.messages.length", a.context), 1);
+  a.document.getElementById("retry-button").click();
+  await tick();
+  await tick();
+  assert.equal(n, 2);
+  assert.equal(vm.runInContext("chat.current.messages.length", a.context), 2);
+  assert.match(
+    a.document.getElementById("chat-history").textContent,
+    /Recovered answer/,
+  );
+});
+test("Stop works even when the transport ignores abort and never emits a frame", async () => {
+  const a = await app(
+    () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            return new Promise(() => {});
+          },
+        }),
+        { headers: { "content-type": "application/x-ndjson" } },
+      ),
+  );
+  a.document.getElementById("message-input").value = "follow-up";
+  a.document
+    .getElementById("chat-form")
+    .dispatchEvent(new a.window.Event("submit", { cancelable: true }));
+  await tick();
+  assert.equal(
+    a.document.getElementById("stop-button").classList.contains("hidden"),
+    false,
+  );
+  a.document.getElementById("stop-button").click();
+  await tick();
+  await tick();
+  assert.equal(vm.runInContext("chat.current.busy", a.context), false);
+  assert.equal(vm.runInContext("chat.current.messages.length", a.context), 1);
 });

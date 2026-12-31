@@ -576,3 +576,114 @@ test("a second distinct query remains possible after the first result", async ()
   assert.deepEqual(queries, ["first", "second"]);
   assert.equal(res.body.sources.length, 2);
 });
+
+function sseError(code, status, { partial = false, open = false } = {}) {
+  const frames = [];
+  if (partial)
+    frames.push({
+      candidates: [
+        {
+          content: {
+            role: "model",
+            parts: [{ text: "Discard failed model text" }],
+          },
+        },
+      ],
+    });
+  frames.push({
+    error: {
+      ...(code === undefined ? {} : { code }),
+      status,
+      message: "private upstream quota detail",
+    },
+  });
+  const wire = frames
+    .map((d) => "data: " + JSON.stringify(d) + "\n\n")
+    .join("");
+  const body = open
+    ? new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(wire));
+        },
+      })
+    : wire;
+  return new Response(body, {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+test(
+  "a Google 429 INSIDE an HTTP 200 SSE stream immediately switches models, even without EOF",
+  { timeout: 3000 },
+  async () => {
+    const models = [];
+    globalThis.fetch = async (url) => {
+      models.push(String(url).split("/models/")[1].split(":")[0]);
+      return models.length === 1
+        ? sseError(429, "RESOURCE_EXHAUSTED", { open: true })
+        : sse([{ text: "Hydrogen answer" }]);
+    };
+    const res = streamingResponse();
+    await chat(req({ history, stream: true, searchEnabled: false }), res);
+    assert.deepEqual(models, CHAT_MODELS.slice(0, 2));
+    assert.equal(res.events.at(-1).type, "done", JSON.stringify(res.events));
+    assert.equal(res.events.at(-1).data.modelUsed, CHAT_MODELS[1]);
+    assert.equal(res.events.at(-1).data.text, "Hydrogen answer");
+  },
+);
+test("mixed HTTP and in-band errors advance across the entire four-model chain", async () => {
+  const models = [];
+  globalThis.fetch = async (url) => {
+    models.push(String(url).split("/models/")[1].split(":")[0]);
+    if (models.length === 1) return sseError(undefined, "RESOURCE_EXHAUSTED");
+    if (models.length === 2) return new Response("{}", { status: 404 });
+    if (models.length === 3)
+      return sseError(503, "UNAVAILABLE", { partial: true });
+    return sse([{ text: "Final fallback" }]);
+  };
+  const res = streamingResponse();
+  await chat(req({ history, stream: true, searchEnabled: false }), res);
+  assert.deepEqual(models, CHAT_MODELS);
+  const final = res.events.at(-1);
+  assert.equal(final.type, "done", JSON.stringify(final));
+  assert.equal(final.data.modelUsed, CHAT_MODELS[3]);
+  assert.equal(final.data.text, "Final fallback");
+  assert.ok(res.events.filter((e) => e.type === "fallback").length === 3);
+});
+test("all four streaming quota errors become a public 429 terminal event", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return sseError(429, "RESOURCE_EXHAUSTED");
+  };
+  const res = streamingResponse();
+  await chat(req({ history, stream: true, searchEnabled: false }), res);
+  assert.equal(calls, CHAT_MODELS.length);
+  assert.equal(res.events.at(-1).type, "error");
+  assert.equal(res.events.at(-1).status, 429);
+  assert.match(res.events.at(-1).error, /quota/);
+  assert.doesNotMatch(
+    JSON.stringify(res.events),
+    /private upstream quota detail/,
+  );
+});
+test("permanent in-band 400/403 ends the request immediately rather than retrying", async () => {
+  for (const code of [400, 403]) {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      return sseError(
+        code,
+        code === 400 ? "INVALID_ARGUMENT" : "PERMISSION_DENIED",
+      );
+    };
+    const res = streamingResponse();
+    await chat(req({ history, stream: true, searchEnabled: false }), res);
+    assert.equal(calls, 1);
+    assert.equal(res.events.at(-1).type, "error");
+    assert.equal(res.events.at(-1).status, code);
+    assert.doesNotMatch(
+      JSON.stringify(res.events),
+      /private upstream quota detail/,
+    );
+  }
+});

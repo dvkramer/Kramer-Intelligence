@@ -3,6 +3,7 @@ import { messageText } from "./js/model.js";
 import { updateTranscript } from "./js/render.js";
 import { readAttachment } from "./js/attachments.js";
 import { connectCloud } from "./js/cloud.js";
+import { awaitWithSignal } from "./js/transport.js";
 
 const $ = (id) => document.getElementById(id);
 let cloud,
@@ -29,12 +30,16 @@ const chat = new ChatController({
 });
 async function requestAnswer(payload, { signal, progress = () => {} } = {}) {
   const timeout = AbortSignal.timeout(125_000);
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...payload, stream: true }),
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const response = await awaitWithSignal(
+    fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, stream: true }),
+      signal: requestSignal,
+    }),
+    requestSignal,
+  );
   let data;
   if (
     response.ok &&
@@ -42,11 +47,13 @@ async function requestAnswer(payload, { signal, progress = () => {} } = {}) {
   ) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let buffer = "",
-      final = null;
+    let buffer = "";
     try {
       while (true) {
-        const { value, done } = await reader.read();
+        const { value, done } = await awaitWithSignal(
+          reader.read(),
+          requestSignal,
+        );
         buffer += decoder.decode(value, { stream: !done });
         const lines = buffer.split("\n");
         buffer = lines.pop();
@@ -55,24 +62,35 @@ async function requestAnswer(payload, { signal, progress = () => {} } = {}) {
         for (const line of lines) {
           if (!line) continue;
           const event = JSON.parse(line);
-          if (event.type === "done") final = event.data;
-          else if (event.type === "error")
+          if (event.type === "done") {
+            // The terminal event is the complete authoritative answer.
+            // Don't wait for WebKit/Vercel/socket EOF after receiving it.
+            if (typeof event.data?.text !== "string" || !event.data.text.trim())
+              throw new Error("Gemini returned an empty answer. Please retry.");
+            data = event.data;
+            break;
+          }
+          if (event.type === "error")
             throw new Error(event.error || "The request failed.");
-          else progress(event);
+          progress(event);
         }
-        if (done) break;
+        if (data || done) break;
       }
-      if (buffer.trim() || !final)
+      if (!data)
         throw new Error(
           "The connection ended before the answer finished. Please retry.",
         );
-      data = final;
     } finally {
-      await reader.cancel().catch(() => {});
+      // Cancellation may itself wait for network closure. Never block the UI
+      // on that promise after an authoritative done/error frame.
+      void reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   } else {
-    data = await response.json().catch(() => ({}));
+    data = await awaitWithSignal(
+      response.json().catch(() => ({})),
+      requestSignal,
+    );
     if (!response.ok)
       throw new Error(
         data.error ||

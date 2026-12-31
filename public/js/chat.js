@@ -247,6 +247,8 @@ export class ChatController {
                 chat.progressLabel = "Writing…";
               } else if (event.type === "search")
                 chat.progressLabel = "Searching the web…";
+              else if (event.type === "fallback")
+                chat.progressLabel = "Switching to another available model…";
               else return;
               if (this.current === chat) this.changed();
             },
