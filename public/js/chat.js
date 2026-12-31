@@ -253,6 +253,8 @@ export class ChatController {
                   : "Switching to another available model…";
               else if (event.type === "provider-deferred")
                 chat.progressLabel = `${event.model}: Google requested a retry delay (HTTP ${event.status}). Trying the next available model…`;
+              else if (event.type === "provider-recovering")
+                chat.progressLabel = `${event.model}: checking recovery while trying an available model…`;
               else if (event.type === "model-attempt")
                 chat.progressLabel = `Starting ${event.model}…`;
               else if (event.type === "provider-request")
