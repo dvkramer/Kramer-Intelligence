@@ -77,7 +77,7 @@ npm test
 npm audit
 ```
 
-Tests cover legacy JSON and streaming API responses, model-requested sequential/parallel Tavily calls, search budgets and failure, free-compatible routing, multipart attachments, cancellation, constrained voice tokens, wrong-chat race prevention, duplicate submits, failed edits and regeneration, retryable cloud saves, sign-out races, legacy message rendering, HTML isolation, dialogs, composer behavior, and voice audio/cleanup.
+Local tests check deterministic validation, UI state, legacy data and storage semantics. They are not evidence that upstream Gemini and Tavily services are available. Run `npm run test:live` after production deployment for real first-turn/follow-up and Tavily calls, including actual model routes, fallback events, and response timing. It uses the public deployment without credentials or fabricated upstream errors and is intentionally not run on every push, to preserve the shared free quotas.
 
 Browser libraries are vendored with licenses and pinned in `package-lock.json`. After explicitly updating them, run `npm run vendor` and commit the refreshed vendor assets. There is no production bundler or framework migration.
 

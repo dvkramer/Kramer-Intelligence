@@ -7,7 +7,8 @@
     "dev": "node scripts/dev-server.js",
     "test": "node --test",
     "check": "node scripts/check.js",
-    "vendor": "node scripts/vendor.js"
+    "vendor": "node scripts/vendor.js",
+    "test:live": "node --test scripts/smoke-live.mjs"
   },
   "keywords": [
     "ai",
