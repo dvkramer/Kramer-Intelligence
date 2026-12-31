@@ -45,11 +45,14 @@ async function turn(history) {
           upstream.push({ model: e.model, status: e.status, headersMs: e.elapsedMs });
         if (e.type === "fallback") {
           const last = upstream.at(-1);
-          assert.ok(e.status === 404 || e.status === 429 || (e.status >= 500 && e.status <= 599));
-          // A 200 transport can carry an in-stream Google error instead.
-          assert.equal(last?.model, e.model);
-          assert.ok(last.status === e.status || last.status === 200);
-          fallbacks.push(e.status);
+          if (e.reason === "transport-timeout") {
+            assert.equal(e.status, null);
+          } else {
+            assert.ok(e.status === 404 || e.status === 429 || (e.status >= 500 && e.status <= 599));
+            assert.equal(last?.model, e.model);
+            assert.equal(last.status, e.status);
+          }
+          fallbacks.push(e.reason === "transport-timeout" ? e.reason : e.status);
         }
         if (e.type === "search") searches++;
         if (e.type === "search-result" && e.status === "ok")
