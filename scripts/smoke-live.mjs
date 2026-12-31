@@ -30,7 +30,8 @@ async function turn(history) {
     firstText,
     searches = 0,
     searchResults = 0,
-    fallbacks = [];
+    fallbacks = [],
+    upstream = [];
   try {
     while (!done) {
       const { value, done: eof } = await reader.read();
@@ -40,7 +41,16 @@ async function turn(history) {
       for (const line of lines) {
         if (!line) continue;
         const e = JSON.parse(line);
-        if (e.type === "fallback") fallbacks.push(e.status);
+        if (e.type === "provider-response")
+          upstream.push({ model: e.model, status: e.status, headersMs: e.elapsedMs });
+        if (e.type === "fallback") {
+          const last = upstream.at(-1);
+          assert.ok(e.status === 404 || e.status === 429 || (e.status >= 500 && e.status <= 599));
+          // A 200 transport can carry an in-stream Google error instead.
+          assert.equal(last?.model, e.model);
+          assert.ok(last.status === e.status || last.status === 200);
+          fallbacks.push(e.status);
+        }
         if (e.type === "search") searches++;
         if (e.type === "search-result" && e.status === "ok")
           searchResults += e.count;
@@ -74,6 +84,7 @@ async function turn(history) {
       searches,
       searchResults,
       fallbacks,
+      upstream,
     }),
   );
   return { data: done, searches, searchResults };
