@@ -248,7 +248,15 @@ export class ChatController {
               } else if (event.type === "search")
                 chat.progressLabel = "Searching the web…";
               else if (event.type === "fallback")
-                chat.progressLabel = "Switching to another available model…";
+                chat.progressLabel = event.model && event.nextModel
+                  ? `${event.model}: HTTP ${event.status}. Trying ${event.nextModel}…`
+                  : "Switching to another available model…";
+              else if (event.type === "model-attempt")
+                chat.progressLabel = `Starting ${event.model}…`;
+              else if (event.type === "provider-request")
+                chat.progressLabel = `Waiting for ${event.model}…`;
+              else if (event.type === "provider-response")
+                chat.progressLabel = `${event.model}: HTTP ${event.status} (${event.elapsedMs} ms)`;
               else return;
               if (this.current === chat) this.changed();
             },
