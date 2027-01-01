@@ -67,7 +67,7 @@ References: [ephemeral tokens](https://ai.google.dev/gemini-api/docs/live-api/ep
 
 The entire encoded API request is limited to 4 MB, below Vercel's 4.5 MB limit. Large browser-decodable images are resized, and direct files must fit the request. Saving additionally checks each legacy message against a conservative 900 KB budget below Firestore's 1 MiB document limit. Images, PDFs, small audio/video files and Word/Excel/PowerPoint files are supported within this limit. Older turns are omitted from outgoing requests when necessary; stored chats are unchanged. Some files can be used locally but are too large to cloud-save; the UI reports this before creating a partial save. File bodies and credentials are never intentionally logged.
 
-Unsaved chats remain in tab memory and disappear on refresh or closing the tab. Signing in preserves the current unsaved chat. See [privacy.md](privacy.md) for service/data details.
+Unsaved chats remain in tab memory and disappear on refresh or closing the tab. Signing in preserves the current unsaved chat.
 
 ## Checks and maintenance
 
